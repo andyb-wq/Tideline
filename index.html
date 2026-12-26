@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tideline</title>
+<meta name="claude:search" content="Tideline is a dot-connect puzzle for touch screens. Drag to join matching numbered dots with lines until every square is filled. It has five board sizes and numbered levels, in the style of flow and pipe puzzles.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;--bg:#dbe8e6;--ink:#14333b;--board:#14333b;--line:#2f555d;--btn:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c2027;--ink:#e3f1ee;--board:#132f38;--line:#2b505a;--btn:#1b3f49}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0c2027;--ink:#e3f1ee;--board:#132f38;--line:#2b505a;--btn:#1b3f49}
+*{box-sizing:inherit}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:18px Fredoka,ui-rounded,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:14px;overflow:hidden;-webkit-user-select:none;user-select:none}
+h1{margin:0;font-size:34px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+button{font:inherit;color:var(--ink);background:var(--btn);border:0;border-radius:12px;min:0;min-width:48px;min-height:46px;padding:0 16px;touch-action:manipulation}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+canvas{touch-action:none;border-radius:18px;background:var(--board)}
+#status{min-height:1.4em;text-align:center}
+</style></head><body>
+<h1>Tideline</h1>
+<div class="row" id="sizes"></div>
+<div id="status" aria-live="polite"></div>
+<canvas id="c" aria-label="Puzzle board"></canvas>
+<div class="row"><button id="prev">Previous</button><button id="undo">Undo</button><button id="reset">Restart</button><button id="next">Next level</button></div>
+<script>
+const COL=['#ff5d5d','#ffd23f','#3fa7ff','#4ad66d','#ff9f1c','#c77dff','#ff7ac3','#35e0d0','#f4f1de'];
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=id=>document.getElementById(id);
+let save={n:5,lv:{},done:{}};
+try{Object.assign(save,JSON.parse(localStorage.getItem('tideline')||'{}'))}catch(e){}
+const store=()=>{try{localStorage.setItem('tideline',JSON.stringify(save))}catch(e){}};
+let n,level,ends,paths,drag=null,base,history=[],S,solved;
+const adj=(a,b)=>Math.abs(a%n-b%n)+Math.abs((a/n|0)-(b/n|0))===1;
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+function generate(){
+  const r=rng(n*100003+level*7919),N=n*n;
+  let p=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)p.push(y*n+(y%2?n-1-x:x));
+  for(let tries=0;tries<600;tries++){
+    for(let i=0;i<N*20;i++){
+      if(r()<.5)p.reverse();
+      const h=p[0],nb=[h-n,h+n,h%n?h-1:-1,h%n<n-1?h+1:-1].filter(c=>c>=0&&c<N&&c!==p[1]);
+      const j=p.indexOf(nb[r()*nb.length|0]);
+      p=p.slice(0,j).reverse().concat(p.slice(j));
+    }
+    const len=Array(n).fill(3);
+    for(let extra=N-3*n;extra>0;extra--)len[r()*n|0]++;
+    let at=0;const segs=len.map(l=>p.slice(at,at+=l));
+    if(segs.every(s=>!adj(s[0],s[s.length-1])))return segs.map(s=>[s[0],s[s.length-1]]);
+  }
+  let at=0;return Array.from({length:n},()=>{const s=p.slice(at,at+=n);return[s[0],s[n-1]]});
+}
+function load(){
+  n=save.n;level=save.lv[n]||1;ends=generate();
+  paths=ends.map(()=>[]);history=[];solved=false;drag=null;
+  [...$('sizes').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===n));
+  $('prev').disabled=level<2;size();
+}
+function size(){
+  const rest=[...document.body.children].reduce((a,e)=>a+(e===cv?0:e.offsetHeight),0);
+  S=Math.max(240,Math.min(innerWidth-28,document.body.clientHeight-rest-90,820));
+  const d=devicePixelRatio||1;cv.style.width=cv.style.height=S+'px';cv.width=cv.height=S*d;g.setTransform(d,0,0,d,0,0);draw();
+}
+const joined=i=>{const p=paths[i];return p.length>1&&ends[i].includes(p[0])&&ends[i].includes(p[p.length-1])};
+function draw(){
+  const s=S/n,xy=c=>[(c%n+.5)*s,((c/n|0)+.5)*s],css=getComputedStyle(document.documentElement);
+  g.clearRect(0,0,S,S);
+  paths.forEach((p,i)=>{g.fillStyle=COL[i]+'33';p.forEach(c=>g.fillRect((c%n)*s,(c/n|0)*s,s,s))});
+  g.strokeStyle=css.getPropertyValue('--line');g.lineWidth=1.5;g.beginPath();
+  for(let i=1;i<n;i++){g.moveTo(i*s,0);g.lineTo(i*s,S);g.moveTo(0,i*s);g.lineTo(S,i*s)}g.stroke();
+  g.lineCap=g.lineJoin='round';g.lineWidth=s*.34;
+  paths.forEach((p,i)=>{if(p.length<2)return;g.strokeStyle=COL[i];g.beginPath();p.forEach((c,k)=>g[k?'lineTo':'moveTo'](...xy(c)));g.stroke()});
+  g.font=`600 ${s*.32}px Fredoka,ui-rounded,system-ui`;g.textAlign='center';g.textBaseline='middle';
+  ends.forEach((e,i)=>e.forEach(c=>{g.fillStyle=COL[i];g.beginPath();g.arc(...xy(c),s*.33,0,7);g.fill();g.fillStyle='#14333b';g.fillText(i+1,...xy(c))}));
+  const fill=Math.round(100*new Set(paths.flat()).size/(n*n)),k=paths.filter((_,i)=>joined(i)).length;
+  $('status').textContent=solved?`Level ${level} solved. Tap Next level.`:`Level ${level}${save.done[n+'-'+level]?' ✓':''}, ${k} of ${n} joined, ${fill}% filled`;
+}
+function cell(e){const b=cv.getBoundingClientRect(),x=(e.clientX-b.left)/b.width*n,y=(e.clientY-b.top)/b.height*n;return x<0||y<0||x>=n||y>=n?-1:(y|0)*n+(x|0)}
+function extend(c){
+  const p=paths[drag],at=p.indexOf(c);
+  if(at>=0)p.length=at+1;
+  else{
+    const last=p[p.length-1];
+    if(!adj(last,c)||joined(drag)||ends.some((e,i)=>i!==drag&&e.includes(c)))return false;
+    p.push(c);
+  }
+  paths=paths.map((q,i)=>{if(i===drag)return p;const o=base[i],hit=o.findIndex(v=>p.includes(v));return hit<0?o.slice():o.slice(0,hit)});
+  return true;
+}
+cv.onpointerdown=e=>{
+  const c=cell(e);if(c<0||solved||drag!==null)return;
+  let i=ends.findIndex(v=>v.includes(c)),fresh=i>=0;
+  if(!fresh)i=paths.findIndex(p=>p.includes(c));
+  if(i<0)return;
+  history.push(paths.map(p=>p.slice()));base=paths.map(p=>p.slice());drag=i;
+  if(fresh)paths[i]=[c];else paths[i].length=paths[i].indexOf(c)+1;
+  cv.setPointerCapture(e.pointerId);draw();
+};
+cv.onpointermove=e=>{
+  if(drag===null)return;const t=cell(e);if(t<0)return;
+  for(let k=0;k<2*n;k++){
+    const l=paths[drag][paths[drag].length-1];if(l===t)break;
+    const dx=t%n-l%n,dy=(t/n|0)-(l/n|0);
+    const step=paths[drag].includes(t)?t:l+(Math.abs(dx)>=Math.abs(dy)?Math.sign(dx):Math.sign(dy)*n);
+    if(!extend(step))break;
+  }
+  draw();
+};
+cv.onpointerup=cv.onpointercancel=()=>{
+  if(drag===null)return;drag=null;
+  paths=paths.map(p=>p.length>1?p:[]);
+  if(ends.every((_,i)=>joined(i))&&new Set(paths.flat()).size===n*n){solved=true;save.done[n+'-'+level]=1;store()}
+  draw();
+};
+for(let k=5;k<=9;k++){const b=document.createElement('button');b.dataset.n=k;b.textContent=k+'×'+k;b.onclick=()=>{save.n=k;store();load()};$('sizes').append(b)}
+const go=d=>{save.lv[n]=level+d;store();load()};
+$('next').onclick=()=>go(1);$('prev').onclick=()=>go(-1);
+$('undo').onclick=()=>{if(history.length&&drag===null){paths=history.pop();solved=false;draw()}};
+$('reset').onclick=()=>{paths=ends.map(()=>[]);history=[];solved=false;drag=null;draw()};
+addEventListener('resize',size);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+document.fonts&&document.fonts.ready.then(draw);
+load();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(!solved)$('status').textContent+=' · Ready offline'}).catch(()=>{});
+</script></body></html>
